@@ -3,63 +3,59 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import joblib
 import numpy as np
-from typing import List
 
-# Load model and metadata
-model = joblib.load("iris_model.pkl")
-feature_names = joblib.load("feature_names.pkl")
-target_names = joblib.load("target_names.pkl")
+# Load model at startup
+model_data = joblib.load("model.pkl")
+model = model_data["model"]
+class_names = model_data["class_names"]
+features = model_data["features"]
+accuracy = model_data["accuracy"]
 
-app = FastAPI(title="Iris Classification API", 
-              description="API for classifying iris flowers")
+app = FastAPI(title="Iris Classification API", description="Predict iris species using ML model")
 
-# Define input schema
-class IrisFeatures(BaseModel):
+# Input schema
+class PredictionInput(BaseModel):
     sepal_length: float
     sepal_width: float
     petal_length: float
     petal_width: float
 
+# Output schema
 class PredictionOutput(BaseModel):
-    species: str
-    species_id: int
+    prediction: str
     confidence: float
-    features_used: List[str]
 
 @app.get("/")
 def health_check():
-    return {"status": "healthy", "message": "Iris Classification API is running"}
+    return {"status": "healthy", "message": "ML Model API is running"}
 
 @app.post("/predict", response_model=PredictionOutput)
-def predict(input_data: IrisFeatures):
+def predict(input_data: PredictionInput):
     try:
         # Convert input to numpy array
-        features = np.array([
-            [input_data.sepal_length, 
-             input_data.sepal_width, 
-             input_data.petal_length, 
-             input_data.petal_width]
-        ])
+        features_arr = np.array([[input_data.sepal_length,
+                                  input_data.sepal_width,
+                                  input_data.petal_length,
+                                  input_data.petal_width]])
         
-        # Make prediction
-        prediction = model.predict(features)[0]
-        probabilities = model.predict_proba(features)[0]
-        confidence = probabilities.max()
-        
+        # Predict class
+        pred_class = model.predict(features_arr)[0]
+        pred_proba = model.predict_proba(features_arr).max()
+
         return PredictionOutput(
-            species=target_names[prediction],
-            species_id=int(prediction),
-            confidence=float(confidence),
-            features_used=feature_names.tolist()
+            prediction=class_names[pred_class],
+            confidence=float(pred_proba)
         )
+
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/model-info")
 def model_info():
     return {
-        "model_type": "RandomForestClassifier",
+        "model_type": type(model).__name__,
         "problem_type": "classification",
-        "features": feature_names.tolist(),
-        "classes": target_names.tolist()
+        "features": features,
+        "classes": class_names,
+        "accuracy": accuracy
     }
